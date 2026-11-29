@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#12352e">
+  <meta name="description" content="Compare everyday plans during Delhi NCR winter smog with forecast context and practical alternatives.">
+  <title>Smog Routine Planner | Delhi NCR</title>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to planner</a>
+  <header class="top">
+    <div class="top-inner">
+      <a class="wordmark" href="./"><span class="mark" aria-hidden="true">◒</span> Smog Routine Planner</a>
+      <a class="source-nav" href="#sources">Data &amp; guidance ↗</a>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap hero-content">
+        <p class="region">DELHI NCR · WINTER SMOG</p>
+        <h1 id="hero-title">Make a plan<br>for a smoggy day.</h1>
+        <p class="intro">Compare your original routine with a change that fits your schedule, your space and the ways you can travel.</p>
+        <div class="hero-links"><a href="#routine">Plan a routine <span aria-hidden="true">↓</span></a></div>
+      </div>
+    </section>
+    <section class="wrap workspace" aria-label="Routine planning">
+      <div class="panel input-panel" id="routine">
+        <h2>Your routine</h2>
+        <p class="muted">Start with the plan you already have.</p>
+        <form id="planner">
+          <fieldset class="persona">
+            <legend>Who are you planning for?</legend>
+            <div class="segmented">
+              <label><input type="radio" name="persona" value="household" checked><span>Household</span></label>
+              <label><input type="radio" name="persona" value="community"><span>Community</span></label>
+            </div>
+          </fieldset>
+          <div class="fields">
+            <label>Location<select name="place" id="place" required></select></label>
+            <label>Activity<select name="activity" id="activity" required></select></label>
+            <label>Planned time (IST)<select name="time" id="time" required></select></label>
+            <label>Schedule flexibility<select name="flex" id="flex" aria-describedby="fixed-note"><option value="0">Keep this time</option><option value="3">Up to 3 hours either way</option><option value="6">Up to 6 hours either way</option></select></label>
+            <label>Planned travel<select name="travel"><option value="car">Private car</option><option value="shared">Shared ride</option><option value="transit">Metro or bus</option><option value="walk">Walk or cycle</option><option value="none">No travel</option></select></label>
+            <label>Prioritise<select name="priority"><option value="exposure">Less outdoor exposure</option><option value="emissions">Fewer private-car trips</option><option value="practicality">Fewest changes</option></select></label>
+          </div>
+          <p id="fixed-note" class="fixed-note" hidden>School pickup and drop-off keep the planned time.</p>
+          <fieldset class="resources">
+            <legend>Available alternatives</legend>
+            <label><input type="checkbox" name="transit"> Metro or bus</label>
+            <label><input type="checkbox" name="shared"> Shared ride replacing separate trips</label>
+            <label><input type="checkbox" name="indoor"> Suitable indoor space</label>
+            <label><input type="checkbox" name="exhaust"> Cooking exhaust vented outside</label>
+          </fieldset>
+          <button type="submit" id="generate">Build my plan <span aria-hidden="true">→</span></button>
+          <p id="status" class="status" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="panel output-panel" id="results" tabindex="-1" aria-labelledby="result-title">
+        <div class="eyebrow">ROUTINE COMPARISON</div>
+        <h2 id="result-title">Your plan goes here</h2>
+        <p id="result-intro" class="muted">Choose an activity and the options you can actually use. Your plan will show what each change affects.</p>
+        <div id="comparison"></div>
+        <div id="recommendations" class="recommendations"></div>
+        <div id="empty" class="empty">
+          <div><strong>Outdoor exposure</strong><small>Timing, location and time outdoors</small></div>
+          <div><strong>Indoor particles</strong><small>Sources you can control in your space</small></div>
+          <div><strong>Vehicle emissions</strong><small>Trips you could replace or combine</small></div>
+        </div>
+        <button type="button" id="print" class="secondary" hidden>Print or save plan</button>
+      </div>
+    </section>
+    <section class="wrap sources" id="sources" aria-labelledby="sources-title">
+      <h2 id="sources-title">Data &amp; guidance</h2>
+      <p>Regional PM₂.₅ forecasts come from the <a href="https://ads.atmosphere.copernicus.eu/datasets/cams-global-atmospheric-composition-forecasts">Copernicus Atmosphere Monitoring Service (CAMS)</a> through <a href="https://open-meteo.com/en/docs/air-quality-api">Open-Meteo</a>. The global model grid is roughly 45 km, so nearby places can share a forecast. Values are regional estimates. This app does not measure neighbourhood or indoor air. Timing comparisons use a 5 µg/m³ display threshold with no health significance.</p>
+      <ul id="source-links"></ul>
+    </section>
+  </main>
+  <footer><div class="wrap">Delhi NCR Smog Routine Planner</div></footer>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

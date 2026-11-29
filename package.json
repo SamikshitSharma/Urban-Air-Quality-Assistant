@@ -1,0 +1,14 @@
+{
+  "name": "ncr-smog-routine-planner",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-isolation=none"
+  },
+  "devDependencies": { "typescript": "5.9.3", "vite": "8.1.4" }
+}
