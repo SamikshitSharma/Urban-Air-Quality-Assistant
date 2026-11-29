@@ -33,3 +33,12 @@
 - Client and API type checks passed. All 19 Node tests passed. The independent reviewer reproduced the 19 passes and the two client-side findings were corrected.
 - Staging Chromium checked the household at 1366 px and community at 390 px, including keyboard skip navigation, result focus, print rendering and stale-result clearing. Axe reported zero WCAG-tagged violations on both tested views. A 320 px malformed-response case rendered an explicit local fallback without overflow.
 - Live model, anonymous release access and browser checks are verified separately against the final deployment. Fixture tests do not stand in for provider evidence.
+
+## Final production evidence
+
+- Independently reviewed application source and regression suite before publish. The public application was served from the same tree as GitHub main at `8201e78` during the live verification. This evidence-only update does not alter the application.
+- A clean install from the committed lockfile completed successfully. npm audit found zero vulnerabilities at the time of the run. Both TypeScript targets and the Vite build passed. All 19 Node tests passed.
+- Anonymous Chromium used the demo inputs with live CAMS forecasts and Gemini 3.6 Flash. The Noida household at 1366 px kept its 07:00 IST pickup and private car, and received the filtration action. The Gurugram community at 390 px compared its 09:00 IST sports session with a lower modeled hour and received the filtration action. Observed browser response times were 2,474 ms and 903 ms. This was one check per persona, not an availability or latency benchmark.
+- Both views passed keyboard skip, result focus, print, no-overflow, stale-plan clearing and automated axe checks. The malformed-response test at 320 px used an intercepted fixture and verified a labelled local fallback.
+- An anonymous Git clone verified a single main branch, complete source and a 39.43 KiB compressed history before this evidence-only update. The accepted baseline is an ancestor of main. Historical tracked-file scans found no matching credential patterns. The active Vercel rule remains eight requests per IP per 60 seconds on POST /api/plan.
+- The completed script and copy are ready. Video playback, LinkedIn visibility, owner final approval and the single competition submission are separate owner-facing release gates.
