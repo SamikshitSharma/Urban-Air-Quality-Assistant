@@ -1,6 +1,6 @@
 import "./style.css";
 import { activities, availableTimes, fallbackDecision, formatTime, makePlan, parseProfile,
-  places, rationaleText, sourceLinks } from "./planner.ts";
+  places, rationaleText, sourceLinks, eligibleChoices, validateDecision } from "./planner.ts";
 import type { Activity, Decision, Forecast, Plan, Profile } from "./planner.ts";
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -18,7 +18,11 @@ const status = byId("status");
 
 const print = byId<HTMLButtonElement>("print");
 const results = byId("results");
-const labelMap = { forecast: "Open-Meteo / CAMS forecast", exposure: "EPA particle pollution", indoor: "EPA indoor particle sources", travel: "EPA travel alternatives" };
+const labelMap: Record<keyof typeof sourceLinks, string> = {
+  forecast: "Open-Meteo / CAMS forecast", exposure: "EPA particle pollution",
+  indoor: "EPA indoor particle sources", filtration: "EPA guide to air cleaners",
+  ventilation: "EPA guidance on outdoor ventilation", travel: "EPA travel alternatives",
+};
 const travelMap = { car: "Private car", shared: "Shared ride", transit: "Metro or bus", walk: "Walk or cycle", none: "No travel" };
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, css?: string): HTMLElementTagNameMap[K] {
@@ -61,17 +65,44 @@ function refreshTimes() {
   if (times.includes(Number(old))) timeField.value = old;
 }
 
+function clearPlan(title: string, message: string) {
+  byId("result-title").textContent = title;
+  byId("result-intro").textContent = message;
+  byId("comparison").replaceChildren();
+  byId("recommendations").replaceChildren();
+  byId("empty").hidden = false;
+  print.hidden = true;
+}
+
 form.addEventListener("change", event => {
   if (!(event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) return;
   if (event.target.name === "persona") updateActivity();
   if (event.target.name === "activity") updateFlex();
-  if (!print.hidden) status.textContent = "Options changed. Build a new plan to apply them.";
+  if (!print.hidden) {
+    clearPlan("Build an updated plan", "Your options changed. Generate a new comparison for your current routine.");
+    status.textContent = "Previous plan cleared because your options changed.";
+  }
 });
 print.addEventListener("click", () => window.print());
 updateActivity();
 refreshTimes();
 
 type Result = { plan: Plan; decision: Decision; mode: "gemini" | "rules"; forecast: Pick<Forecast, "fetchedAt" | "grid"> | null };
+
+function isResult(value: unknown, profile: Profile): value is Result {
+  if (!value || typeof value !== "object") return false;
+  const { plan, decision, mode, forecast } = value as Partial<Result>;
+  const point = (item: Plan["baseline"] | undefined) => item === null ||
+    (item !== undefined && Number.isFinite(item.at) && Number.isFinite(item.pm) && item.pm >= 0);
+  return (mode === "gemini" || mode === "rules") && Boolean(plan &&
+    point(plan.baseline) && point(plan.alternative) &&
+    Array.isArray(plan.candidates) && plan.candidates.every(item =>
+      item && [item.id, item.category, item.title, item.impact, item.condition].every(text => typeof text === "string") &&
+      ["Outdoor exposure", "Indoor particles", "Vehicle emissions"].includes(item.category) &&
+      Object.hasOwn(sourceLinks, item.source)) && validateDecision(decision, eligibleChoices(profile, plan.candidates)) &&
+    (forecast === null || (forecast && Number.isFinite(forecast.fetchedAt) &&
+      Array.isArray(forecast.grid) && forecast.grid.length === 2 && forecast.grid.every(Number.isFinite))));
+}
 
 function show(profile: Profile, { plan, decision, mode, forecast }: Result) {
   const selected = decision.actions.flatMap(id => plan.candidates.filter(action => action.id === id));
@@ -89,18 +120,24 @@ function show(profile: Profile, { plan, decision, mode, forecast }: Result) {
   const estimate = (point: Plan["baseline"]) => point
     ? "Model PM₂.₅: " + Math.round(point.pm) + " µg/m³ outdoors"
     : "Outdoor forecast unavailable for this time";
-  before.append(make("h3", "Original"), make("strong", formatTime(profile.time) + " IST"),
+  before.append(make("h3", "Your original plan"), make("strong", formatTime(profile.time) + " IST"),
     make("p", travelMap[profile.travel]), make("small", estimate(plan.baseline)));
-  after.append(make("h3", "Suggested"), make("strong", formatTime(time) + " IST"),
+  after.append(make("h3", "Recommended plan"), make("strong", formatTime(time) + " IST"),
     make("p", chosen?.id === "move-inside" ? "Use the indoor backup" : time === profile.time ? "Keep the planned time" : "Consider this alternative time"),
     make("p", transport?.title ?? travelMap[profile.travel]),
     make("small", estimate(pm)));
+  if (chosen?.id === "reschedule" && plan.baseline && pm) {
+    const difference = Math.round(plan.baseline.pm) - Math.round(pm.pm);
+    after.append(make("p", difference + " µg/m³ lower in the outdoor model at that time.", "comparison-detail"));
+  } else if (chosen?.id === "move-inside") {
+    after.append(make("p", "The indoor backup changes where you spend time. The value above describes outdoor air.", "comparison-detail"));
+  }
   comparisons.append(before, after);
   const source = make("p", undefined, "data-note");
   if (forecast) {
     const displayGrid = forecast.grid.map(value => value.toFixed(2)).join(", ");
     source.append("Regional model forecast · grid ", displayGrid, " · retrieved ", formatTime(forecast.fetchedAt),
-      " IST · interpolated to local hours. ", link("forecast", "Source"));
+      " IST · interpolated to local hours. ", link("forecast"));
   } else {
     source.textContent = "The regional forecast is unavailable. This plan uses your inputs and general guidance, with no forecast-based time suggestion.";
   }
@@ -125,6 +162,13 @@ function show(profile: Profile, { plan, decision, mode, forecast }: Result) {
       make("p", action.impact), make("p", action.condition, "muted"), link(action.source, labelMap[action.source] + " ↗"));
     section.append(article);
   }
+  const indoorNote = make("aside", undefined, "organizer");
+  indoorNote.append(make("h3", "Ventilation check"), make("p",
+    profile.persona === "community"
+      ? "Ask the venue manager how they ventilate and filter the occupied room. Check local outdoor conditions before opening windows."
+      : "Check local outdoor conditions before opening windows. When outdoor air is polluted, prioritise removing indoor sources and use suitable filtration if available."),
+    link("ventilation"));
+  section.append(indoorNote);
   if (profile.persona === "community") {
     const tip = make("aside", undefined, "organizer");
     const indoorBackup = profile.indoor && plan.candidates.some(action => action.id === "move-inside");
@@ -147,9 +191,11 @@ form.addEventListener("submit", async event => {
     persona: data.get("persona"), place: data.get("place"), activity: data.get("activity"),
     time: Number(data.get("time")), flex: Number(data.get("flex") ?? 0), travel: data.get("travel"),
     transit: data.has("transit"), shared: data.has("shared"), indoor: data.has("indoor"), exhaust: data.has("exhaust"),
+    filtration: data.has("filtration"),
     priority: data.get("priority"),
   }, now);
   if (!profile) {
+    clearPlan("Confirm your planned time", "Choose an upcoming time to build an updated comparison.");
     refreshTimes();
     status.textContent = "Please confirm a new upcoming time and try again.";
     timeField.focus();
@@ -159,16 +205,18 @@ form.addEventListener("submit", async event => {
     element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLButtonElement);
   const enabled = fields.filter(element => !element.disabled);
   for (const element of enabled) element.disabled = true;
+  clearPlan("Comparing your options…", "Checking the regional forecast and the options you selected.");
   results.setAttribute("aria-busy", "true");
   status.textContent = "Checking the forecast and comparing your options…";
   try {
     const response = await fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(profile), signal: AbortSignal.timeout(12000) });
+      body: JSON.stringify(profile), signal: AbortSignal.timeout(12500) });
     if (!response.ok) {
       if (response.status === 429 || response.headers.get("x-vercel-mitigated") === "deny") throw new Error("limit");
       throw new Error("service");
     }
-    const result = await response.json() as Result;
+    const result: unknown = await response.json();
+    if (!isResult(result, profile)) throw new Error("service");
     show(profile, result);
     status.textContent = result.mode === "gemini" ? "Your Gemini-assisted plan is ready." : "Your rules-based plan is ready.";
   } catch (error) {

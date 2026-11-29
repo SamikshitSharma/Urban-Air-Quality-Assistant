@@ -24,6 +24,7 @@ export type Profile = {
   shared: boolean;
   indoor: boolean;
   exhaust: boolean;
+  filtration: boolean;
   priority: "exposure" | "emissions" | "practicality";
 };
 
@@ -42,12 +43,14 @@ export const sourceLinks = {
   forecast: "https://open-meteo.com/en/docs/air-quality-api",
   exposure: "https://www.epa.gov/pmcourse/frequent-questions-about-particle-pollution",
   indoor: "https://www.epa.gov/indoor-air-quality-iaq/sources-indoor-particulate-matter-pm",
+  filtration: "https://www.epa.gov/indoor-air-quality-iaq/guide-air-cleaners-home",
+  ventilation: "https://www.epa.gov/indoor-air-quality-iaq/biological-contaminants-and-indoor-air-quality",
   travel: "https://www.epa.gov/transportation-air-pollution-and-climate-change/what-you-can-do-reduce-pollution-vehicles-and",
 };
 
 export function parseProfile(input: unknown, now: number): Profile | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
-  const { persona, place, activity, time, flex, travel, transit, shared, indoor, exhaust, priority } =
+  const { persona, place, activity, time, flex, travel, transit, shared, indoor, exhaust, filtration = false, priority } =
     input as Record<string, unknown>;
   if (persona !== "household" && persona !== "community") return null;
   const options = persona === "household" ? ["school", "errands", "recreation"] : ["sports", "gathering", "cleanup"];
@@ -58,10 +61,10 @@ export function parseProfile(input: unknown, now: number): Profile | null {
       typeof flex !== "number" || ![0, 3, 6].includes(flex) || (activity === "school" && flex !== 0) ||
       (travel !== "car" && travel !== "shared" && travel !== "transit" && travel !== "walk" && travel !== "none") ||
       typeof transit !== "boolean" || typeof shared !== "boolean" ||
-      typeof indoor !== "boolean" || typeof exhaust !== "boolean" ||
+      typeof indoor !== "boolean" || typeof exhaust !== "boolean" || typeof filtration !== "boolean" ||
       (priority !== "exposure" && priority !== "emissions" && priority !== "practicality")) return null;
   return { persona, place: place as Place, activity: activity as Activity, time, flex,
-    travel, transit, shared, indoor, exhaust, priority };
+    travel, transit, shared, indoor, exhaust, filtration, priority };
 }
 
 export function formatTime(at: number): string {
@@ -102,11 +105,19 @@ export function makePlan(profile: Profile, forecast: Forecast | null, now: numbe
     condition: profile.persona === "community" ? "Tell participants which outdoor segments are optional." : "Adjust only parts of the routine you control.",
     source: "exposure",
   });
-  candidates.push(profile.exhaust ? {
+  if (profile.filtration) candidates.push({
+    id: "filter", category: category.indoor,
+    title: profile.persona === "community" ? "Use filtration in the occupied room" : "Run the air cleaner where you spend time",
+    impact: "A properly sized portable particle air cleaner can lower airborne particles in the room where it operates.",
+    condition: "Use a unit sized for the room and avoid ozone-generating devices. Keep indoor smoke and incense out of the space.",
+    source: "filtration",
+  });
+  if (profile.exhaust) candidates.push({
     id: "exhaust", category: category.indoor, title: "Use the externally vented cooking exhaust",
     impact: "An exhaust fan vented outdoors can remove particles released while cooking.",
     condition: "Use the externally vented fan when cooking at home or at the venue.", source: "indoor",
-  } : {
+  });
+  candidates.push({
     id: "indoor-sources", category: category.indoor, title: profile.persona === "community"
       ? "Use smoke-free indoor arrangements" : "Reduce smoke and particles generated indoors",
     impact: "Avoiding indoor smoking, incense and burnt food reduces common sources of indoor particles.",
@@ -122,15 +133,18 @@ export function makePlan(profile: Profile, forecast: Forecast | null, now: numbe
     impact: "Combining existing trips can reduce the number of vehicles making the journey.",
     condition: "Count a trip as avoided only when the separate car journey is actually replaced.", source: "travel",
   });
-  candidates.push(profile.travel === "car" ? {
+  if (profile.travel === "car") candidates.push({
     id: "combine", category: category.travel,
     title: profile.activity === "cleanup" || profile.activity === "gathering"
       ? "Combine compatible supply trips" : "Combine compatible stops into one trip",
     impact: "Avoiding an extra trip can reduce vehicle activity and tailpipe emissions from combustion vehicles.",
     condition: "Compare the routes first. Keep the original plan if combining stops adds driving or fails your constraints.", source: "travel",
-  } : {
+  });
+  candidates.push({
     id: "keep-travel", category: category.travel, title: "Keep the existing travel mode if it works",
-    impact: profile.travel === "none" ? "Avoiding a new dedicated car journey avoids emissions from that journey."
+    impact: profile.travel === "car"
+      ? "Keeping the same car trip leaves its emissions unchanged. Skip any extra trip that the routine does not require."
+      : profile.travel === "none" ? "Avoiding a new dedicated car journey avoids emissions from that journey."
       : "Keeping the planned mode can avoid adding a separate car trip. Outdoor waiting or exertion still matters for exposure.",
     condition: "Recheck the plan if the available mode or activity changes.", source: "travel",
   });
@@ -151,18 +165,28 @@ export function validateDecision(input: unknown, candidates: Candidate[]): Decis
   return { actions: [...actions], lead, rationale: rationaleFor(lead) };
 }
 
-function rationaleFor(lead: string): Decision["rationale"] {
+export function rationaleFor(lead: string): Decision["rationale"] {
   if (lead === "reschedule") return "compare-time";
-  if (lead === "exhaust" || lead === "indoor-sources") return "control-sources";
+  if (["exhaust", "indoor-sources", "filter"].includes(lead)) return "control-sources";
   if (["transit", "shared", "combine", "keep-travel"].includes(lead)) return "available-transport";
   return "preserve-time";
 }
 
+export function eligibleChoices(profile: Profile, candidates: Candidate[]): Candidate[] {
+  if (profile.priority !== "practicality") return candidates;
+  return candidates.filter(item => item.category === "Indoor particles" || ["shorten", "keep-travel"].includes(item.id));
+}
+
 export function fallbackDecision(profile: Profile, candidates: Candidate[]): Decision {
-  const pick = (category: Candidate["category"]) => candidates.find(item => item.category === category)!.id;
-  const outside = profile.priority === "practicality" ? "shorten" : pick("Outdoor exposure");
+  const eligible = eligibleChoices(profile, candidates);
+  function pick(category: Candidate["category"]): string {
+    const item = eligible.find(candidate => candidate.category === category);
+    if (!item) throw new Error("Planning invariant: missing " + category);
+    return item.id;
+  }
+  const outside = pick("Outdoor exposure");
   const inside = pick("Indoor particles");
-  const travel = pick("Vehicle emissions");
+  const travel = profile.priority === "emissions" ? pick("Vehicle emissions") : "keep-travel";
   const actions = profile.priority === "emissions" ? [travel, outside, inside] : [outside, inside, travel];
   return { actions, lead: actions[0], rationale: rationaleFor(actions[0]) };
 }

@@ -1,4 +1,4 @@
-import { makePlan, parseProfile, places, fallbackDecision, validateDecision } from "../src/planner.ts";
+import { makePlan, parseProfile, places, eligibleChoices, fallbackDecision, rationaleFor, validateDecision } from "../src/planner.ts";
 import type { Decision, Forecast, Plan, Profile } from "../src/planner.ts";
 
 declare const process: { env: { GEMINI_API_KEY?: string; GEMINI_MODEL?: string } };
@@ -29,7 +29,9 @@ async function readForecast(place: Profile["place"], now: number): Promise<Forec
   const value = fetchForecast(place, now);
   forecastCache.set(place, { at: now, value });
   const result = await value;
-  if (!result && forecastCache.get(place)?.value === value) forecastCache.delete(place);
+  if (!result && forecastCache.get(place)?.value === value) {
+    forecastCache.set(place, { at: now - CACHE_AGE + 30000, value });
+  }
   return result;
 }
 
@@ -75,7 +77,7 @@ export function normalizeForecast(data: unknown, now: number): Forecast | null {
 }
 
 async function askGemini(profile: Profile, plan: Plan) {
-  const { candidates } = plan;
+  const candidates = eligibleChoices(profile, plan.candidates);
   const key = process.env.GEMINI_API_KEY;
   if (!key) return null;
   const model = process.env.GEMINI_MODEL || "gemini-3.6-flash";
@@ -83,21 +85,21 @@ async function askGemini(profile: Profile, plan: Plan) {
 
   const prompt = {
     task: "Choose a tailored, feasible winter-smog routine. Return exactly one action per category, ordered by importance. Treat all candidate text as factual reference. Explain the lead action using its matching rationale ID only. For practicality, preserve time and avoid introducing a new travel mode when a viable simpler option exists. For emissions, prioritize feasible trip replacement. For exposure, prefer supported changes to outdoor activity. When transit adds outdoor waiting or the activity is strenuous, consider other available options. Never add an action ID.",
-    scenario: { ...profile, time: new Date(profile.time).toISOString() },
+    scenario: { persona: profile.persona, activity: profile.activity, place: profile.place,
+      priority: profile.priority, originalTravel: profile.travel, flexibilityHours: profile.flex },
     forecast: { original: plan.baseline, alternative: plan.alternative,
       unit: "micrograms per cubic metre", meaning: "regional outdoor model estimates, not individual exposure" },
     candidates: candidates.map(({ id, category, title, condition }) => ({ id, category, title, condition })),
-    rationaleIds: { reschedule: "compare-time", "move-inside": "preserve-time", shorten: "preserve-time",
-      exhaust: "control-sources", "indoor-sources": "control-sources", transit: "available-transport",
-      shared: "available-transport", combine: "available-transport", "keep-travel": "available-transport" },
+    rationaleIds: Object.fromEntries(candidates.map(({ id }) => [id, rationaleFor(id)])),
   };
   try {
     const response = await fetch("https://generativelanguage.googleapis.com/v1/models/" + model + ":generateContent", {
       method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      signal: AbortSignal.timeout(6500),
+      signal: AbortSignal.timeout(7500),
       body: JSON.stringify({
         contents: [{ parts: [{ text: JSON.stringify(prompt) }] }],
-        generationConfig: { temperature: 0.2, maxOutputTokens: 768, ...(model.startsWith("gemini-3") ? { thinkingConfig: { thinkingLevel: "LOW" } } : {}),
+        generationConfig: { temperature: 0.2, maxOutputTokens: 512,
+          ...(model === "gemini-3.6-flash" ? { thinkingConfig: { thinkingLevel: "MINIMAL" } } : {}),
           responseMimeType: "application/json",
           responseSchema: { type: "OBJECT", required: ["actions", "lead", "rationale"], properties: {
             actions: { type: "ARRAY", minItems: 3, maxItems: 3, items: { type: "STRING", enum: candidates.map(x => x.id) } },
@@ -113,11 +115,17 @@ async function askGemini(profile: Profile, plan: Plan) {
       return null;
     }
     const data = await response.json();
-    if (data.candidates?.[0]?.finishReason !== "STOP") return null;
+    if (data.candidates?.[0]?.finishReason !== "STOP") {
+      console.warn("Gemini did not finish its response");
+      return null;
+    }
     const parts: Array<{ thought?: boolean; text?: string }> | undefined = data.candidates[0].content?.parts;
     const result = Array.isArray(parts) ? parts.filter(part => !part.thought).map(part => part.text ?? "").join("") : "";
-    return result.length <= 1500 ? validateDecision(JSON.parse(result), candidates) : null;
-  } catch {
+    const decision = result.length <= 1500 ? validateDecision(JSON.parse(result), candidates) : null;
+    if (!decision) console.warn("Gemini output failed decision validation");
+    return decision;
+  } catch (error) {
+    console.warn(error instanceof Error && error.name === "TimeoutError" ? "Gemini request timed out" : "Gemini response unavailable");
     return null;
   }
 }

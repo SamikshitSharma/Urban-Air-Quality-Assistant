@@ -1,44 +1,35 @@
 # Engineering evidence
 
-## Requirements and acceptance
+## Requirements-to-evidence matrix
 
-| Requirement | Evidence to capture | Release condition |
+| Metric | Accepted baseline bf38c08 | Refinement check |
 |---|---|---|
-| Code Quality | TypeScript check, Vite build and independent code review | Shared validated contracts and working hosted handler |
-| Problem Statement Alignment | Fixed household pickup and flexible community session | Local forecast, lifestyle decisions, indoor guidance, sustainable transport and distinct causal impacts |
-| Security | Bounded input tests, secret scan and deployed rate-limit check | No committed credentials, repeat requests controlled, safe failures |
-| Efficiency | Forecast cache/coalescing and deployed response timing | Bounded provider calls and usable timeout behaviour |
-| Testing | Node assertions and real deployment journeys | Run both personas, positive and negative API/model paths |
-| Accessibility | Keyboard, narrow layout, print, labelled controls and announced status | Complete both journeys with readable results and control labels |
-| Submission | Remote branch and size, anonymous URLs and version-matched recording | Owner accepts MVP and approves the single final entry |
+| Code Quality | Vite build and strict TypeScript check passed. Dependency resolution was unlocked. | Locked Vite and TypeScript, clean npm ci, type check and production build. The planner and API share eligibility and rationale rules. |
+| Problem Statement Alignment | Household and community flows ran with live CAMS and Gemini. Indoor advice offered smoke reduction or cooking exhaust. | Add portable particle filtration and ventilation guidance linked to EPA. Preserve transport and time for Fewest changes. Separate the modeled outdoor comparison from changes to indoor space and travel. |
+| Security | Public main and Vercel edge rate limit verified. Input limits and no-store responses were present. | Audit locked dependencies. Verify allowed output categories and actions on both sides. Recheck anonymous access, request errors and credential patterns. |
+| Efficiency | Cached forecast and decisions, coalesced requests and a bounded provider timeout. Two fresh live requests took 1.76 s and 1.54 s. | Keep single attempts and positive caches. Briefly cache failed forecasts, use compact inputs, and cap model thinking and output. Record live timing with observed mode. |
+| Testing | 15 automated passes, public API and desktop/mobile browser journeys. | 19 automated passes including unavailable resources, practical priority conflicts, malformed forecasts and model timeout without retries. Check stale and malformed client responses in a browser. |
+| Accessibility | Keyboard skip, focus, small screens and print passed. Axe checked the community view. | Check both personas for labels, contrast, keyboard, focus, 320/390 px layouts and print. Verify outdated results cannot be printed. |
 
-## Decisions
+## Decisions and risk register
 
-- Preserve fixed commitments and surface one feasible action in each impact category.
-- Use regional PM₂.₅ with provenance. Avoid claims about street-level conditions and numerical benefits.
-- Validate model choices against server-generated candidates, render sourced text and supply deterministic fallbacks.
-- Release one submission after independent evaluation and owner approval.
+- Preserve the accepted baseline in main history. Complete one owner-approved submission.
+- Compare PM₂.₅ on the same regional CAMS grid. Show the modeled outdoor value at each planned time and source. Values are neither indoor measurements nor individual exposure estimates.
+- Treat Fewest changes as a fixed time and travel constraint. Let Gemini rank eligible options, with canonical evidence-backed explanations.
+- Use only the existing free-tier Gemini key, with one bounded call per uncached scenario. A 429 pauses new requests within the function instance. Vercel applies its separate per-IP edge limit. Project-level Gemini quota and provider availability remain external constraints.
+- Fewest-changes transport switching, stale results and malformed client responses were addressed. Independent review also identified rounded forecast differences and overly permissive action categories. The refinement uses the displayed values for the difference and restricts categories and eligibility.
+- Gemini 3.8 Flash and 3.1 Flash-Lite previously returned 503. Gemini 3.6 Flash succeeded on the stable API. A community request later reached the timeout and fell back. The refinement lowers thinking to MINIMAL and permits 7.5 seconds per Gemini call. There are no automatic retries.
 
-## Risks and defects
+## Test plan and release checklist
 
-- Shared forecast cells limit location differentiation. Surface grid coordinates and disclose coverage.
-- Forecast and Gemini uptime and quota are external. Bound timeouts and label fallback behaviour.
-- Initial deployment served UI but failed the API with `ERR_MODULE_NOT_FOUND`. Deployment verification must exercise the actual route.
-- The app's local limiter is per instance. The project-level rate-limit configuration is checked independently.
+1. Run npm ci, npm audit, npm run typecheck, npm test and npm run build from clean source. Record the exit codes.
+2. On the public release run a fixed household plan and a flexible community plan with real forecasts and Gemini. Exercise the fallback, invalid inputs and malformed responses without repeated live model calls. Check keyboard navigation, 320/390 px widths and print. Keep test-fixture outcomes distinct from live provider evidence.
+3. Verify the public repository has only main, source and lockfile are complete, history is under 10 MB and credentials are absent. Match the published source to production.
+4. Record the final deployment, capture the exact version in the demo, and verify anonymous video playback and LinkedIn access. Collect owner final approval before the single portal submission.
 
-## Test and release checklist
+## Evidence recorded during refinement
 
-Run types, build and unit/integration suite. Exercise forecast availability, forecast failure, valid and invalid model output, fixed and flexible schedules, request errors and the edge limiter. Verify from an anonymous browser. Record the exact deployment and repository commit, check a single main branch and size, inspect for secrets, prepare the demo and LinkedIn link, and have the owner review and submit.
-
-## Executed checks
-
-| Check | Result |
-|---|---|
-| TypeScript 5.9.3, client and API | Passed |
-| Node unit and integration suite | 15 passed, including invalid model output, duplicate-request coalescing and the expired alternative regression |
-| Independent six-metric review | Found hosted API packaging error and decision cache expiry defect. Both fixes are in the release candidate |
-| Hosted request verification | Both profiles returned 200 with live Open-Meteo data. Fixed household slot stayed fixed. Flexible community case received a valid alternate window. Measured 559 ms and 208 ms in the tested rules-based run |
-| Hosted negative requests | Invalid profile returned 400, cross-site request returned 403, and Vercel denied repeat POSTs after the configured threshold |
-| Remaining release verification | Live Gemini with the configured key, final deployment smoke, keyboard/mobile/print review, public GitHub evidence, video playback and LinkedIn accessibility |
-
-Production smoke used real forecasts and rules-based mode because Gemini credentials were absent at the time. Test fixtures exercise the AI response contract and do not establish live inference.
+- Baseline dependency audit exited 1 against Vite 8.1.4. Vite 8.4.0 with a verified lockfile passed clean npm ci and npm audit with zero reported vulnerabilities.
+- Client and API type checks passed. All 19 Node tests passed. The independent reviewer reproduced the 19 passes and the two client-side findings were corrected.
+- Staging Chromium checked the household at 1366 px and community at 390 px, including keyboard skip navigation, result focus, print rendering and stale-result clearing. Axe reported zero WCAG-tagged violations on both tested views. A 320 px malformed-response case rendered an explicit local fallback without overflow.
+- Live model, anonymous release access and browser checks are verified separately against the final deployment. Fixture tests do not stand in for provider evidence.

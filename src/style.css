@@ -75,6 +75,8 @@ button:disabled { opacity: .75; cursor: wait; }
 .comparison-card.change { background: #e3eee0; }
 .comparison-card h3 { font-size: .81rem; color: var(--green); }
 .comparison-card small { color: var(--muted); }
+.comparison-detail { border-top: 1px solid #c3d5c6; padding-top: 6px; margin-top: 2px; color: var(--muted); }
+.organizer a { display: inline-block; margin-top: 6px; }
 .data-note { font-size: .82rem; margin: 9px 0 16px; color: var(--muted); }
 .recommendations { display: grid; gap: 10px; }
 .opportunity:empty { display: none; }

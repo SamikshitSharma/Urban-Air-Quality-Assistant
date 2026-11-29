@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { availableTimes, fallbackDecision, makePlan, parseProfile, validateDecision } from "../src/planner.ts";
+import { availableTimes, eligibleChoices, fallbackDecision, makePlan, parseProfile, validateDecision } from "../src/planner.ts";
 import { POST as handler, normalizeForecast } from "../api/plan.ts";
 
 const now = Date.UTC(2026, 10, 29, 12);
@@ -189,4 +189,66 @@ test("an elapsed forecast option invalidates the cached model decision", async t
   assert.equal(result.mode, "gemini");
   assert.equal(result.decision.lead, "shorten");
   assert.equal(inferences, 2);
+});
+
+test("fewest changes preserves time and transport with conflicting available alternatives", () => {
+  const profile = { ...base, activity: "errands", flex: 3, priority: "practicality", filtration: true };
+  const plan = makePlan(profile, forecast, now);
+  assert.ok(plan.alternative);
+  assert.ok(plan.candidates.some(x => x.id === "transit"));
+  const choices = eligibleChoices(profile, plan.candidates);
+  assert.ok(!choices.some(x => ["reschedule", "transit", "shared", "combine"].includes(x.id)));
+  const decision = fallbackDecision(profile, plan.candidates);
+  assert.deepEqual(decision.actions, ["shorten", "filter", "keep-travel"]);
+  assert.deepEqual(validateDecision(decision, choices), decision);
+  assert.equal(validateDecision({ actions: ["shorten", "filter", "transit"],
+    lead: "shorten", rationale: "preserve-time" }, choices), null);
+  assert.match(plan.candidates.find(x => x.id === "keep-travel").impact, /emissions unchanged/);
+});
+
+test("indoor advice responds to resources and stays available without equipment", () => {
+  const profile = { ...base, filtration: true, exhaust: true, persona: "community", activity: "sports" };
+  const equipped = makePlan(profile, null, now);
+  assert.ok(equipped.candidates.some(x => x.id === "filter" && x.source === "filtration"));
+  assert.ok(equipped.candidates.some(x => x.id === "exhaust"));
+  const unequipped = makePlan({ ...profile, filtration: false, exhaust: false }, null, now);
+  assert.deepEqual(unequipped.candidates.filter(x => x.category === "Indoor particles").map(x => x.id), ["indoor-sources"]);
+  assert.equal(parseProfile({ ...base, filtration: "yes" }, now), null);
+  assert.equal(parseProfile(base, now)?.filtration, false);
+});
+
+test("malformed or incomplete forecast data never yields a fabricated point", () => {
+  const units = { pm2_5: "μg/m³" };
+  const metadata = { latitude: 28.4, longitude: 77.2, hourly_units: units };
+  for (const timesAndValues of [
+    { time: [now / 1000, now / 1000 + 3600], pm2_5: [65] },
+    { time: [now / 1000, now / 1000 + 3600], pm2_5: [65, -1] },
+    { time: [now / 1000, now / 1000 + 7200], pm2_5: [65, 20] },
+    { time: [now / 1000, now / 1000 + 3600], pm2_5: [65, "20"] },
+  ]) assert.equal(normalizeForecast({ ...metadata, hourly: timesAndValues }, now), null);
+});
+
+test("a timed-out Gemini response produces a labeled fallback without retries", async t => {
+  const prior = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "unit-test-fixture";
+  t.after(() => {
+    if (prior === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prior;
+  });
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async url => {
+    if (String(url).includes("open-meteo.com")) return Response.json({ hourly: {} });
+    calls++;
+    throw new DOMException("Fixture timeout", "TimeoutError");
+  });
+  const body = { ...base, place: "delhi", activity: "errands", time: availableTimes(Date.now())[0], priority: "practicality" };
+  const run = () => handler(new Request("https://local.test/api/plan", {
+    method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json", "x-vercel-forwarded-for": "192.0.2.13" },
+  }));
+  const result = await (await run()).json();
+  assert.equal(result.mode, "rules");
+  assert.equal(result.forecast, null);
+  assert.ok(result.decision.actions.includes("keep-travel"));
+  assert.equal((await (await run()).json()).mode, "rules");
+  assert.equal(calls, 1);
 });
