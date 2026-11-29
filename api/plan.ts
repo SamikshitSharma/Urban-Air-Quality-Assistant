@@ -78,7 +78,7 @@ async function askGemini(profile: Profile, plan: Plan) {
   const { candidates } = plan;
   const key = process.env.GEMINI_API_KEY;
   if (!key) return null;
-  const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+  const model = process.env.GEMINI_MODEL || "gemini-3.6-flash";
   if (!/^gemini-[a-z0-9.-]+$/.test(model)) return null;
 
   const prompt = {
@@ -92,7 +92,7 @@ async function askGemini(profile: Profile, plan: Plan) {
       shared: "available-transport", combine: "available-transport", "keep-travel": "available-transport" },
   };
   try {
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
+    const response = await fetch("https://generativelanguage.googleapis.com/v1/models/" + model + ":generateContent", {
       method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       signal: AbortSignal.timeout(6500),
       body: JSON.stringify({

@@ -31,7 +31,7 @@ npm run build
 npm run dev
 ```
 
-Vite serves the interface. The local Vite server alone does not run the API. Use Vercel's local development command for the full integration, or deploy to Vercel and test the public URL. Set `GEMINI_API_KEY` privately for direct Gemini Developer API access. Set `GEMINI_MODEL` to override `gemini-3.8-flash`. Never commit a key or place it in a browser-facing variable.
+Vite serves the interface. The local Vite server alone does not run the API. Use Vercel's local development command for the full integration, or deploy to Vercel and test the public URL. Set `GEMINI_API_KEY` privately for direct Gemini Developer API access. Set `GEMINI_MODEL` to override `gemini-3.6-flash`. Never commit a key or place it in a browser-facing variable.
 
 ## Data and interpretation
 
