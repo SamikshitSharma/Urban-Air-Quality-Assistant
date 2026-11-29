@@ -1,6 +1,6 @@
 import "./style.css";
 import { activities, availableTimes, fallbackDecision, formatTime, makePlan, parseProfile,
-  places, rationaleText, sourceLinks, eligibleChoices, validateDecision } from "./planner.ts";
+  places, rationaleText, sourceLinks, eligibleChoices, readAirQuality, usAqiCategory, validateDecision } from "./planner.ts";
 import type { Activity, Decision, Forecast, Plan, Profile } from "./planner.ts";
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -87,7 +87,48 @@ print.addEventListener("click", () => window.print());
 updateActivity();
 refreshTimes();
 
-type Result = { plan: Plan; decision: Decision; mode: "gemini" | "rules"; forecast: Pick<Forecast, "fetchedAt" | "grid"> | null };
+type Result = {
+  plan: Plan;
+  decision: Decision;
+  mode: "gemini" | "rules";
+  forecast: Pick<Forecast, "fetchedAt" | "grid"> | null;
+  airQuality?: unknown;
+};
+
+const airTime = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit",
+});
+
+function airOverview(place: Profile["place"], input: unknown) {
+  const current = readAirQuality(input);
+  const card = make("section", undefined, "air-overview");
+  card.setAttribute("aria-labelledby", "air-overview-title");
+  const title = make("h3", places[place].label + " air quality");
+  title.id = "air-overview-title";
+  const metrics = make("dl", undefined, "air-metrics");
+  const aqi = current?.aqi ?? null;
+  const pm25 = current?.pm25 ?? null;
+  for (const [label, value, detail] of [
+    ["Modelled US AQI", aqi === null ? "Unavailable" : String(aqi), aqi === null ? "" : usAqiCategory(aqi)],
+    ["Current modelled PM₂.₅", pm25 === null ? "Unavailable" : pm25.toLocaleString("en-IN", { maximumFractionDigits: 1 }) + " µg/m³", ""],
+  ]) {
+    const metric = make("div");
+    metric.append(make("dt", label), make("dd", value));
+    if (detail) metric.append(make("dd", detail, "air-category"));
+    metrics.append(metric);
+  }
+  const timing = current
+    ? "Model valid " + airTime.format(current.validAt) + " IST · Retrieved " + airTime.format(current.fetchedAt) + " IST."
+    : "Current model data unavailable. The routine comparison is shown separately.";
+  const context = make("p", "These are regional model estimates, not monitoring-station readings or Indian CPCB AQI.", "air-note");
+  const attribution = make("p", undefined, "air-note");
+  attribution.append(link("forecast", "Open-Meteo / CAMS"), " · ");
+  const stations = make("a", "Official CPCB station AQI ↗");
+  stations.href = "https://airquality.cpcb.gov.in/AQI_India/";
+  attribution.append(stations);
+  card.append(title, metrics, make("p", timing, "air-note"), context, attribution);
+  return card;
+}
 
 function isResult(value: unknown, profile: Profile): value is Result {
   if (!value || typeof value !== "object") return false;
@@ -104,7 +145,7 @@ function isResult(value: unknown, profile: Profile): value is Result {
       Array.isArray(forecast.grid) && forecast.grid.length === 2 && forecast.grid.every(Number.isFinite))));
 }
 
-function show(profile: Profile, { plan, decision, mode, forecast }: Result) {
+function show(profile: Profile, { plan, decision, mode, forecast, airQuality }: Result) {
   const selected = decision.actions.flatMap(id => plan.candidates.filter(action => action.id === id));
   const chosen = selected.find(action => action.category === "Outdoor exposure");
   const transport = selected.find(action => action.category === "Vehicle emissions");
@@ -149,7 +190,7 @@ function show(profile: Profile, { plan, decision, mode, forecast }: Result) {
   } else if (profile.flex > 0 && plan.baseline && !plan.alternative) {
     alternatives.append(make("p", "No noticeably lower modeled hour was found in the available time window."));
   }
-  byId("comparison").replaceChildren(comparisons, source, alternatives);
+  byId("comparison").replaceChildren(airOverview(profile.place, airQuality), comparisons, source, alternatives);
 
   const modeText = mode === "gemini" ? "Gemini-assisted plan" : "Rules-based plan · AI unavailable";
   const notes = make("div", undefined, "plan-note");

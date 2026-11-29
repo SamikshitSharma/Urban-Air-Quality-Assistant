@@ -30,6 +30,29 @@ export type Profile = {
 
 export type Point = { at: number; pm: number };
 export type Forecast = { points: Point[]; fetchedAt: number; grid: [number, number] };
+export type AirQuality = { aqi: number | null; pm25: number | null; validAt: number; fetchedAt: number };
+
+export function usAqiCategory(value: number): string {
+  if (value <= 50) return "Good";
+  if (value <= 100) return "Moderate";
+  if (value <= 150) return "Unhealthy for sensitive groups";
+  if (value <= 200) return "Unhealthy";
+  if (value <= 300) return "Very unhealthy";
+  return "Hazardous";
+}
+
+export function readAirQuality(input: unknown): AirQuality | null {
+  if (!input || typeof input !== "object") return null;
+  const { aqi, pm25, validAt, fetchedAt } = input as Partial<AirQuality>;
+  const hour = 3600000;
+  if (typeof validAt !== "number" || typeof fetchedAt !== "number" ||
+      !Number.isSafeInteger(validAt) || !Number.isSafeInteger(fetchedAt) ||
+      validAt < 0 || fetchedAt > 8.64e15 || validAt > 8.64e15 || Math.abs(fetchedAt - validAt) > 2 * hour) return null;
+  const index = typeof aqi === "number" && Number.isSafeInteger(aqi) && aqi >= 0 ? aqi : null;
+  const particles = typeof pm25 === "number" && Number.isFinite(pm25) && pm25 >= 0 ? pm25 : null;
+  return index === null && particles === null ? null : { aqi: index, pm25: particles, validAt, fetchedAt };
+}
+
 export type Candidate = {
   id: string;
   category: "Outdoor exposure" | "Indoor particles" | "Vehicle emissions";

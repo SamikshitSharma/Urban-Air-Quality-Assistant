@@ -74,6 +74,15 @@ button:disabled { opacity: .75; cursor: wait; }
 .comparison-card { padding: 12px; border-radius: 10px; background: #eef1ec; display: grid; gap: 5px; align-content: start; font-size: .88rem; }
 .comparison-card.change { background: #e3eee0; }
 .comparison-card h3 { font-size: .81rem; color: var(--green); }
+.air-overview { padding: 0.9rem; margin-bottom: 0.8rem; border: 1px solid var(--line); border-radius: 12px; background: #f5faf6; }
+.air-overview h3 { margin: 0; }
+.air-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; margin: 0.65rem 0; }
+.air-metrics > div { border: 1px solid var(--line); padding: 0.55rem 0.65rem; border-radius: 8px; background: #fff; }
+.air-metrics dt, .air-note { color: var(--muted); font-size: 0.8rem; }
+.air-metrics dd { font-size: 1.1rem; font-weight: 700; margin: 0.15rem 0 0; overflow-wrap: anywhere; }
+.air-metrics .air-category { font-size: 0.8rem; }
+.air-note { margin: 0.35rem 0 0; }
+@media (max-width: 360px) { .air-metrics { grid-template-columns: 1fr; } }
 .comparison-card small { color: var(--muted); }
 .comparison-detail { border-top: 1px solid #c3d5c6; padding-top: 6px; margin-top: 2px; color: var(--muted); }
 .organizer a { display: inline-block; margin-top: 6px; }

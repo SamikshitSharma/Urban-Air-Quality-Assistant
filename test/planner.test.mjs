@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { availableTimes, eligibleChoices, fallbackDecision, makePlan, parseProfile, validateDecision } from "../src/planner.ts";
-import { POST as handler, normalizeForecast } from "../api/plan.ts";
+import { availableTimes, eligibleChoices, fallbackDecision, makePlan, parseProfile, readAirQuality, usAqiCategory, validateDecision } from "../src/planner.ts";
+import { POST as handler, normalizeCurrentAir, normalizeForecast } from "../api/plan.ts";
 
 const now = Date.UTC(2026, 10, 29, 12);
 const hour = 3600000;
@@ -251,4 +251,61 @@ test("a timed-out Gemini response produces a labeled fallback without retries", 
   assert.ok(result.decision.actions.includes("keep-travel"));
   assert.equal((await (await run()).json()).mode, "rules");
   assert.equal(calls, 1);
+});
+
+test("US AQI text follows the AirNow category boundaries", () => {
+  const cases = [[0, "Good"], [50, "Good"], [51, "Moderate"], [100, "Moderate"],
+    [101, "Unhealthy for sensitive groups"], [150, "Unhealthy for sensitive groups"],
+    [151, "Unhealthy"], [200, "Unhealthy"], [201, "Very unhealthy"], [300, "Very unhealthy"],
+    [301, "Hazardous"], [550, "Hazardous"]];
+  for (const [value, label] of cases) assert.equal(usAqiCategory(value), label);
+});
+
+test("current AQI, current PM and hourly forecast validate independently", () => {
+  const values = { time: now / 1000, us_aqi: 247, pm2_5: 229.6 };
+  const units = { time: "unixtime", us_aqi: "USAQI", pm2_5: "μg/m³" };
+  const input = { current: values, current_units: units };
+  const expected = { aqi: 247, pm25: 229.6, validAt: now, fetchedAt: now };
+  assert.deepEqual(normalizeCurrentAir(input, now), expected);
+  assert.deepEqual(normalizeCurrentAir({ ...input, current: { ...values, us_aqi: "247" } }, now), { ...expected, aqi: null });
+  assert.deepEqual(normalizeCurrentAir({ ...input, current_units: { ...units, pm2_5: "mg/m³" } }, now), { ...expected, pm25: null });
+  assert.deepEqual(normalizeCurrentAir({ ...input, current_units: { ...units, us_aqi: "CPCB" } }, now), { ...expected, aqi: null });
+  assert.equal(normalizeCurrentAir({ ...input, current: { ...values, time: 0 } }, now), null);
+  assert.equal(normalizeCurrentAir({}, now), null);
+  assert.equal(normalizeForecast(input, now), null);
+  assert.equal(readAirQuality({ aqi: 10, pm25: -1, validAt: 9e15, fetchedAt: 9e15 }), null);
+});
+
+test("existing endpoint requests both current fields once and preserves PM planning without AQI", async t => {
+  const time = availableTimes(Date.now())[0];
+  const ts = Math.floor(Date.now() / hour) * 3600;
+  let providerCalls = 0;
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    const request = new URL(url);
+    if (request.hostname !== "air-quality-api.open-meteo.com") throw new Error("No model fixture configured");
+    providerCalls++;
+    assert.equal(request.searchParams.get("domains"), "cams_global");
+    assert.equal(request.searchParams.get("hourly"), "pm2_5");
+    assert.equal(request.searchParams.get("current"), "us_aqi,pm2_5");
+    return Response.json({
+      latitude: 28.5, longitude: 77.4,
+      current: { time: ts, us_aqi: null, pm2_5: 161.4 },
+      current_units: { time: "unixtime", us_aqi: "USAQI", pm2_5: "μg/m³" },
+      hourly: { time: [ts, ts + 3600, ts + 7200], pm2_5: [100, 150, 180] },
+      hourly_units: { pm2_5: "μg/m³" },
+    });
+  });
+  const run = () => handler(new Request("https://local.test/api/plan", { method: "POST",
+    body: JSON.stringify({ ...base, place: "noida", time }),
+    headers: { "Content-Type": "application/json", "x-vercel-forwarded-for": "192.0.2.24" },
+  }));
+  const response = await run();
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.airQuality.aqi, null);
+  assert.equal(result.airQuality.pm25, 161.4);
+  assert.ok(result.plan.baseline);
+  assert.equal(result.decision.actions.length, 3);
+  assert.equal((await run()).status, 200);
+  assert.equal(providerCalls, 1);
 });

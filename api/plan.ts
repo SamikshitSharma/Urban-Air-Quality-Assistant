@@ -1,11 +1,12 @@
-import { makePlan, parseProfile, places, eligibleChoices, fallbackDecision, rationaleFor, validateDecision } from "../src/planner.ts";
-import type { Decision, Forecast, Plan, Profile } from "../src/planner.ts";
+import { makePlan, parseProfile, places, eligibleChoices, fallbackDecision, rationaleFor, readAirQuality, validateDecision } from "../src/planner.ts";
+import type { AirQuality, Decision, Forecast, Plan, Profile } from "../src/planner.ts";
 
 declare const process: { env: { GEMINI_API_KEY?: string; GEMINI_MODEL?: string } };
 
 const HOUR = 3600000;
 const CACHE_AGE = 15 * 60000;
-const forecastCache = new Map<string, { at: number; value: Promise<Forecast | null> }>();
+type AirData = { forecast: Forecast | null; airQuality: AirQuality | null };
+const forecastCache = new Map<string, { at: number; value: Promise<AirData | null> }>();
 const requestCounts = new Map<string, { until: number; count: number }>();
 const decisionCache = new Map<string, { until: number; value: Promise<Decision | null> }>();
 let modelPausedUntil = 0;
@@ -23,7 +24,7 @@ async function readDecision(profile: Profile, plan: Plan, forecast: Forecast | n
   return decision;
 }
 
-async function readForecast(place: Profile["place"], now: number): Promise<Forecast | null> {
+async function readForecast(place: Profile["place"], now: number): Promise<AirData | null> {
   const cached = forecastCache.get(place);
   if (cached && now - cached.at < CACHE_AGE) return cached.value;
   const value = fetchForecast(place, now);
@@ -35,19 +36,36 @@ async function readForecast(place: Profile["place"], now: number): Promise<Forec
   return result;
 }
 
-async function fetchForecast(place: Profile["place"], now: number): Promise<Forecast | null> {
+async function fetchForecast(place: Profile["place"], now: number): Promise<AirData | null> {
   const { latitude, longitude } = places[place];
   const url = new URL("https://air-quality-api.open-meteo.com/v1/air-quality");
   url.search = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude),
-    domains: "cams_global", hourly: "pm2_5", timezone: "GMT", timeformat: "unixtime", forecast_days: "3" }).toString();
+    domains: "cams_global", hourly: "pm2_5", current: "us_aqi,pm2_5",
+    timezone: "GMT", timeformat: "unixtime", forecast_days: "3" }).toString();
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(3600) });
     if (!response.ok) return null;
     const data = await response.json();
-    return normalizeForecast(data, now);
+    const forecast = normalizeForecast(data, now);
+    const airQuality = normalizeCurrentAir(data, now);
+    return forecast || airQuality ? { forecast, airQuality } : null;
   } catch {
     return null;
   }
+}
+
+export function normalizeCurrentAir(data: unknown, fetchedAt: number): AirQuality | null {
+  if (!data || typeof data !== "object") return null;
+  const { current, current_units: units } = data as {
+    current?: { time?: unknown; us_aqi?: unknown; pm2_5?: unknown };
+    current_units?: { time?: unknown; us_aqi?: unknown; pm2_5?: unknown };
+  };
+  if (typeof current?.time !== "number" || units?.time !== "unixtime") return null;
+  return readAirQuality({
+    aqi: units.us_aqi === "USAQI" ? current.us_aqi : null,
+    pm25: units.pm2_5 === "μg/m³" ? current.pm2_5 : null,
+    validAt: current.time * 1000, fetchedAt,
+  });
 }
 
 export function normalizeForecast(data: unknown, now: number): Forecast | null {
@@ -178,11 +196,13 @@ async function handler(request: Request): Promise<Response> {
   catch { return reply({ error: "Invalid or oversized plan request." }, 400); }
   const profile = parseProfile(body, now);
   if (!profile) return reply({ error: "Choose a valid activity, place and upcoming time." }, 400);
-  const forecast = await readForecast(profile.place, now);
+  const airData = await readForecast(profile.place, now);
+  const forecast = airData?.forecast ?? null;
   const plan = makePlan(profile, forecast, now);
   const ai = await readDecision(profile, plan, forecast, now);
   return reply({ plan, decision: ai ?? fallbackDecision(profile, plan.candidates),
     forecast: forecast ? { fetchedAt: forecast.fetchedAt, grid: forecast.grid } : null,
+    airQuality: airData?.airQuality ?? null,
     mode: ai ? "gemini" : "rules" });
 }
 

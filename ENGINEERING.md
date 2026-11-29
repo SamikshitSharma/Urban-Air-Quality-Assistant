@@ -42,3 +42,18 @@
 - Both views passed keyboard skip, result focus, print, no-overflow, stale-plan clearing and automated axe checks. The malformed-response test at 320 px used an intercepted fixture and verified a labelled local fallback.
 - An anonymous Git clone verified a single main branch, complete source and a 39.43 KiB compressed history before this evidence-only update. The accepted baseline is an ancestor of main. Historical tracked-file scans found no matching credential patterns. The active Vercel rule remains eight requests per IP per 60 seconds on POST /api/plan.
 - The completed script and copy are ready. Video playback, LinkedIn visibility, owner final approval and the single competition submission are separate owner-facing release gates.
+
+## Modelled US AQI overview
+
+The recoverable baseline is public commit 533bd1e. The only product change adds a per-location current conditions card. One Open-Meteo CAMS request now includes both current fields and the original hourly PM₂.₅ series. A Noida provider check returned HTTP 200, US AQI 247, PM₂.₅ 229.6 µg/m³, a UNIX valid time and 72 valid hourly forecast points. Values are regional model estimates. The UI links separately to the official CPCB station dashboard.
+
+| Metric | Evidence for this change |
+|---|---|
+| Code Quality | Clean npm ci, TypeScript, Vite build and Git whitespace checks passed. Shared normalization keeps current fields separate from planning data. |
+| Problem Statement Alignment | Production browser runs for Noida household and Gurugram community showed the selected location, US AQI category text, current modelled PM₂.₅, source and both timestamps. Hourly PM₂.₅ comparisons and both Gemini workflows still completed. |
+| Security | npm audit reported zero vulnerabilities. Both live API responses were no-store. The existing Vercel edge limit of eight requests per IP per minute was rechecked. No credential or dependency changes were made. |
+| Efficiency | Current data travels in the existing cached forecast request. The Gemini prompt and request count are unchanged. Observed browser request times were 1,955 ms and 936 ms in two individual checks. |
+| Testing | All 22 tests passed. New cases cover AirNow band edges, malformed or missing current fields, intact hourly planning and the single coalesced provider request. A 320 px browser run with an intercepted malformed AQI field preserved PM₂.₅ and the complete plan. |
+| Accessibility | The two production views at 1366 px and 390 px passed keyboard, result focus, no-overflow and print checks. Axe reported zero violations in the tested views. Categories appear as text. |
+
+These measurements and timings are test observations. Fresh forecasts, current values and response times vary.
